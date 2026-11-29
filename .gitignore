@@ -221,3 +221,17 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# ML artifacts
+models/
+*.pt
+*.pth
+*.onnx
+*.pkl
+*.joblib
+*.bin
+*.safetensors
+
+# secrets
+.env
+*.pem
