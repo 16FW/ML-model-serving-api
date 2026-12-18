@@ -1,7 +1,6 @@
 import pytest
 
-from src.errors import ERROR_STATUS, AppError, ErrorCode
-
+from src.errors import ERROR_STATUS, RETRY_AFTER_CODES, AppError, ErrorCode
 
 def test_every_error_code_has_a_status():
     assert set(ERROR_STATUS) == set(ErrorCode)
@@ -41,3 +40,6 @@ def test_status_matches_design(code, status):
 
 def test_code_value_equals_name():
     assert all(code.value == code.name for code in ErrorCode)
+
+def test_retry_after_codes_are_503():
+    assert all(ERROR_STATUS[code] == 503 for code in RETRY_AFTER_CODES)

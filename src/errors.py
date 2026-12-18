@@ -31,6 +31,7 @@ ERROR_STATUS: dict[ErrorCode, int] = {
     ErrorCode.INTERNAL_ERROR: 500,
 }
 
+RETRY_AFTER_CODES = frozenset({ErrorCode.MODEL_NOT_READY, ErrorCode.SERVER_BUSY})
 
 class AppError(Exception):
     def __init__(self, code: ErrorCode, message: str, details: dict | None = None):
