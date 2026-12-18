@@ -1,3 +1,5 @@
+import pytest
+
 from src.errors import ERROR_STATUS, AppError, ErrorCode
 
 
@@ -15,3 +17,27 @@ def test_app_error_carries_code_and_status():
     assert err.code == ErrorCode.EMPTY_FILE
     assert err.details == {"field": "file"}
     assert str(err) == "file is empty"
+
+@pytest.mark.parametrize(
+    "code,status",
+    [
+        (ErrorCode.MISSING_FILE, 400),
+        (ErrorCode.EMPTY_FILE, 400),
+        (ErrorCode.FILE_TOO_LARGE, 413),
+        (ErrorCode.UNSUPPORTED_MEDIA_TYPE, 415),
+        (ErrorCode.INVALID_IMAGE, 400),
+        (ErrorCode.IMAGE_DIMENSIONS_TOO_LARGE, 400),
+        (ErrorCode.INVALID_TOP_K, 400),
+        (ErrorCode.MODEL_NOT_READY, 503),
+        (ErrorCode.SERVER_BUSY, 503),
+        (ErrorCode.INFERENCE_TIMEOUT, 504),
+        (ErrorCode.MODEL_ERROR, 500),
+        (ErrorCode.INTERNAL_ERROR, 500),
+    ],
+)
+def test_status_matches_design(code, status):
+    assert ERROR_STATUS[code] == status
+
+
+def test_code_value_equals_name():
+    assert all(code.value == code.name for code in ErrorCode)
