@@ -57,6 +57,7 @@ def test_env_override(monkeypatch):
         ("LOG_LEVEL", "VERBOSE"),
         ("ENVIRONMENT", "staging"),
         ("TOP_K_MAX", "11"),
+	("MAX_IMAGE_DIMENSION", "10001"),
     ],
 )
 
@@ -66,7 +67,7 @@ def test_invalid_values_raise(monkeypatch, name, value):
         make_settings()
 
 
-@pytest.mark.parametrize("name,value", [("PORT", "1"), ("PORT", "65535"), ("TOP_K_DEFAULT", "1"), ("TOP_K_MAX", "10")])
+@pytest.mark.parametrize("name,value", [("PORT", "1"), ("PORT", "65535"), ("TOP_K_DEFAULT", "1"), ("TOP_K_MAX", "10"),("MAX_IMAGE_DIMENSION", "10000")])
 def test_boundary_values_are_accepted(monkeypatch, name, value):
     monkeypatch.setenv(name, value)
     make_settings()
