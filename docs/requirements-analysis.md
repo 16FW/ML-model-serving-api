@@ -121,7 +121,7 @@ P95는 전체 요청 중 95%가 해당 시간 이내에 완료되었다는 의�
 | IMAGE_DIMENSIONS_TOO_LARGE | 400 | 한 변이 4096 초과 |
 | INVALID_PARAMETER | 400 | top_k 같은 파라미터가 범위를 벗어남. details에 parameter, min, max, actual을 담는다. |
 | MODEL_NOT_READY | 503 | 워밍업 전. Retry-After 헤더를 붙인다. |
-| OUT_OF_MEMORY | 503 | 메모리 부족으로 요청을 처리할 수 없음. |
+| OUT_OF_MEMORY | 503 | 메모리 부족으로 요청을 처리할 수 없음.Retry-After 헤더를 붙인다. |
 | TIMEOUT | 504 | 30초 초과 |
 | MODEL_ERROR | 500 | 추론 중 모델 쪽 오류 |
 | INTERNAL_ERROR | 500 | 그 외 예상하지 못한 오류 |
@@ -162,3 +162,12 @@ P95는 전체 요청 중 95%가 해당 시간 이내에 완료되었다는 의�
 - 가중치는 DEFAULT 대신 IMAGENET1K_V2로 명시해 고정한다. torchvision 버전이 바뀌면 DEFAULT가 가리키는 가중치가 달라질 수 있기 때문이다. 사용한 가중치 이름은 /info에 노출한다.
 - eval()은 BatchNorm과 Dropout 동작을 추론용으로 바꿔 예측을 결정론적으로 만들고(NFR-2.3), inference_mode()는 autograd 추적을 꺼서 메모리와 시간을 줄인다. 둘은 독립적이라 모두 사용한다.
 - 시작 시간 실측(논리 CPU 4개, 가중치 캐시됨): MobileNetV2는 전체 약 2.8초(모델 로드 0.07초, 워밍업 2회 0.05초), ResNet-50은 전체 약 3.3초(로드 0.42초, 워밍업 0.16초)였다. 전체의 대부분인 약 2.7초는 파이썬과 torch import 시간이고 모델 자체는 0.6초 이내여서 NFR 30초를 크게 만족한다. 가중치가 캐시되지 않았다면 다운로드가 더해지며(S1에서 MobileNetV2는 약 5.4초), Docker 이미지에 가중치를 미리 넣는 이유가 이것이다. EC2에서는 CPU 사양이 달라 S6에서 다시 잰다.
+- /info의 version은 프레임워크(PyTorch) 버전이다. 스펙 Data Models의 ModelInfo.version 주석이 "Framework version"이다.
+- /info는 모델 상태와 무관하게 정적인 정보를 반환한다. output_classes는 로드 여부와 상관없이 가중치 메타데이터의 라벨 수(1000)에서 읽는다. 준비 여부는 /health가 말한다.
+- OUT_OF_MEMORY(503)는 스펙의 에러 코드 매핑과 일치하며 확정이다. 스펙이 모든 503에 Retry-After를 요구하므로(FR-1.5, FR-3.2) OUT_OF_MEMORY도 Retry-After 대상이고, "모든 503은 Retry-After를 가진다"를 테스트로 고정했다.
+- 추론 중 예외는 AppError로 바꾼다. MemoryError와 PyTorch의 OutOfMemoryError는 OUT_OF_MEMORY(503), 그 밖의 예외는 MODEL_ERROR(500)이며, 모두 ERROR 로그에 스택 트레이스를 남기고 클라이언트에는 고정 문구만 보낸다. 메시지 문자열 매칭 대신 예외 타입으로 구분한다.
+- 입력 텐서의 형상이 (1, 3, 224, 224)가 아니면 MODEL_ERROR로 처리한다. 스펙 인수 기준은 400이지만, 이 입력은 항상 우리 전처리를 거쳐 형상이 보장되므로 틀렸다면 클라이언트 잘못이 아니라 서버 버그다. 400으로 돌려주면 서버 버그가 4xx로 분류되어 5xx 기반 모니터링(S6)에 잡히지 않는다. ERROR 로그는 남긴다.
+
+## 10. 알려진 한계
+
+- 파이썬이 잡을 수 있는 메모리 부족은 일부뿐이다. 컨테이너 메모리 한도를 넘으면 커널이 프로세스를 강제 종료(OOMKilled, 종료 코드 137)하며 이는 예외로 잡을 수 없다. 재시작 정책과 모니터링으로 대응한다(S5, S6).
