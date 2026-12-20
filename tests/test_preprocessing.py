@@ -1,4 +1,5 @@
 import os
+import random
 from io import BytesIO
 
 import pytest
@@ -141,3 +142,25 @@ def test_exif_orientation_is_applied(settings, orientation, expected_size, red_p
 
     assert result.size == expected_size
     assert result.getpixel(red_pixel) == (255, 0, 0)
+
+
+@pytest.mark.parametrize("fmt", ["JPEG", "PNG", "BMP", "GIF"])
+def test_corrupted_bytes_never_leak_unexpected_exceptions(settings, fmt):
+    rng = random.Random(0)
+    noise = Image.frombytes("RGB", (96, 96), rng.randbytes(96 * 96 * 3))
+    buf = BytesIO()
+    noise.save(buf, format=fmt)
+    data = buf.getvalue()
+
+    cases = [data[: len(data) * i // 20] for i in range(1, 20)]
+    for _ in range(300):
+        corrupted = bytearray(data)
+        for _ in range(rng.randint(1, 5)):
+            corrupted[rng.randrange(len(corrupted))] = rng.getrandbits(8)
+        cases.append(bytes(corrupted))
+
+    for case in cases:
+        try:
+            decode_image(case, settings)
+        except AppError:
+            pass  # any other exception type fails this test
