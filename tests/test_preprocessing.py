@@ -96,3 +96,48 @@ def test_same_input_gives_same_tensor(make_image_bytes, settings, transform):
     first = image_to_tensor(decode_image(data, settings), transform)
     second = image_to_tensor(decode_image(data, settings), transform)
     assert torch.equal(first, second)
+
+
+def test_rgb_image_is_not_copied(make_image_bytes, settings, monkeypatch):
+    data = make_image_bytes(fmt="PNG", mode="RGB")
+
+    def fail(*args, **kwargs):
+        raise AssertionError("convert() must not be called for a plain RGB image")
+
+    monkeypatch.setattr(Image.Image, "convert", fail)
+    assert decode_image(data, settings).mode == "RGB"
+
+
+def test_la_image_composites_on_white(make_image_bytes, settings):
+    img = decode_image(make_image_bytes(fmt="PNG", mode="LA", color=(0, 0)), settings)
+    assert img.getpixel((0, 0)) == (255, 255, 255)
+
+
+def test_palette_transparency_composites_on_white(settings):
+    buf = BytesIO()
+    Image.new("P", (8, 8), 0).save(buf, format="PNG", transparency=0)
+    img = decode_image(buf.getvalue(), settings)
+    assert img.getpixel((0, 0)) == (255, 255, 255)
+
+
+@pytest.mark.parametrize(
+    "orientation,expected_size,red_pixel",
+    [
+        (1, (40, 20), (0, 0)),
+        (3, (40, 20), (39, 19)),
+        (6, (20, 40), (19, 0)),
+        (8, (20, 40), (0, 39)),
+    ],
+)
+def test_exif_orientation_is_applied(settings, orientation, expected_size, red_pixel):
+    img = Image.new("RGB", (40, 20))
+    img.putpixel((0, 0), (255, 0, 0))
+    exif = img.getexif()
+    exif[0x0112] = orientation  # EXIF Orientation tag
+    buf = BytesIO()
+    img.save(buf, format="PNG", exif=exif)
+
+    result = decode_image(buf.getvalue(), settings)
+
+    assert result.size == expected_size
+    assert result.getpixel(red_pixel) == (255, 0, 0)

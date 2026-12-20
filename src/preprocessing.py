@@ -4,7 +4,7 @@ from collections.abc import Callable
 from io import BytesIO
 
 import torch
-from PIL import Image
+from PIL import Image, ImageOps
 
 from src.config import Settings
 from src.errors import AppError, ErrorCode
@@ -17,6 +17,8 @@ def decode_image(data: bytes, settings: Settings) -> Image.Image:
 
     The order matters: the format and the size are checked from the header
     before any pixel data is decoded, so oversized images never reach memory.
+    After decoding, the EXIF orientation is applied so that photos taken in
+    portrait mode are upright, as the model expects.
 
     Args:
         data: Raw bytes of the uploaded file.
@@ -62,6 +64,9 @@ def decode_image(data: bytes, settings: Settings) -> Image.Image:
 
     try:
         img.load()
+        # in_place=True: no copy when no rotation is needed (a copy costs
+        # width * height * 3 bytes, 48 MiB at 4096 x 4096).
+        ImageOps.exif_transpose(img, in_place=True)
     except (OSError, ValueError, SyntaxError) as exc:
         raise AppError(
             ErrorCode.INVALID_IMAGE_FORMAT, "Image data is corrupted or truncated."
@@ -71,13 +76,18 @@ def decode_image(data: bytes, settings: Settings) -> Image.Image:
 
 
 def _to_rgb(img: Image.Image) -> Image.Image:
-    """Convert any mode to RGB, compositing transparency onto white."""
-    has_alpha = img.mode in ("RGBA", "LA") or (img.mode == "P" and "transparency" in img.info)
-    if has_alpha:
+    """Return an RGB image, avoiding a copy when the input is already RGB.
+
+    Any kind of transparency (alpha channel, palette or color-key
+    transparency, premultiplied modes) is composited onto white.
+    """
+    if img.has_transparency_data:
         rgba = img.convert("RGBA")
         background = Image.new("RGB", rgba.size, "white")
         background.paste(rgba, mask=rgba.getchannel("A"))
         return background
+    if img.mode == "RGB":
+        return img
     return img.convert("RGB")
 
 
