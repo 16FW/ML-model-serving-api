@@ -1,10 +1,12 @@
 import logging
+import sys
 
 import pytest
 import torch
 
 from src.errors import AppError, ErrorCode
 from src.model_loader import (
+    OOM_ERRORS,
     WARMUP_RUNS,
     ModelService,
     build_model,
@@ -146,3 +148,91 @@ def test_real_mobilenet_loads_and_predicts(settings):
     assert service.is_ready
     assert service.info()["output_classes"] == 1000
     assert len(service.predict(INPUT, 5)) == 5
+
+
+class AllocatesTooMuchAfterWarmUp(FixedLogits):
+    """Model whose real requests ask for more memory than any machine has."""
+
+    def __init__(self):
+        super().__init__()
+        self.calls = 0
+
+    def forward(self, x):
+        self.calls += 1
+        if self.calls > WARMUP_RUNS:
+            return torch.empty(10**15)  # 4 PB, larger than the address space
+        return super().forward(x)
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="allocator message is Linux specific")
+def test_real_cpu_allocation_failure_maps_to_out_of_memory(settings):
+    service = ModelService(
+        settings, builder=lambda name: (AllocatesTooMuchAfterWarmUp(), fake_transform, CATEGORIES)
+    )
+    service.load()
+
+    with pytest.raises(AppError) as err:
+        service.predict(INPUT, 5)
+
+    assert err.value.code == ErrorCode.OUT_OF_MEMORY
+    assert err.value.status_code == 503
+
+
+class FailsAfterWarmUp(FixedLogits):
+    """Model that passes the warm-up and then raises on every real request."""
+
+    def __init__(self, error):
+        super().__init__()
+        self.error = error
+        self.calls = 0
+
+    def forward(self, x):
+        self.calls += 1
+        if self.calls > WARMUP_RUNS:
+            raise self.error
+        return super().forward(x)
+
+
+def make_failing_service(settings, error):
+    service = ModelService(
+        settings, builder=lambda name: (FailsAfterWarmUp(error), fake_transform, CATEGORIES)
+    )
+    service.load()
+    assert service.is_ready
+    return service
+
+
+def test_info_is_static_before_load(settings):
+    info = ModelService(settings, builder=fake_builder).info()
+    assert info["output_classes"] == 1000
+    assert info["input_shape"] == [1, 3, 224, 224]
+    assert info["version"] == torch.__version__
+
+
+def test_wrong_input_shape_is_a_server_error(ready_service, caplog):
+    with caplog.at_level(logging.ERROR):
+        with pytest.raises(AppError) as err:
+            ready_service.predict(torch.zeros(1, 3, 100, 100), 5)
+    assert err.value.code == ErrorCode.MODEL_ERROR
+    assert any(r.levelno == logging.ERROR for r in caplog.records)
+
+
+def test_inference_error_becomes_model_error(settings, caplog):
+    service = make_failing_service(settings, RuntimeError("secret internal detail"))
+    with caplog.at_level(logging.ERROR), pytest.raises(AppError) as err:
+        service.predict(INPUT, 5)
+
+    assert err.value.code == ErrorCode.MODEL_ERROR
+    assert "secret internal detail" not in str(err.value)
+    assert any(r.levelno == logging.ERROR and r.exc_info for r in caplog.records)
+
+
+@pytest.mark.parametrize("error_type", OOM_ERRORS)
+def test_out_of_memory_becomes_503_error(settings, caplog, error_type):
+    service = make_failing_service(settings, error_type("out of memory"))
+    with caplog.at_level(logging.ERROR), pytest.raises(AppError) as err:
+        service.predict(INPUT, 5)
+
+    assert err.value.code == ErrorCode.OUT_OF_MEMORY
+    assert err.value.status_code == 503
+    assert any(r.levelno == logging.ERROR and r.exc_info for r in caplog.records)

@@ -24,6 +24,14 @@ INPUT_SHAPE = [1, 3, 224, 224]
 WARMUP_RUNS = 2
 FAILURE_REASON = "Model failed to load"
 
+# Allocation failures can surface as MemoryError or as PyTorch's OutOfMemoryError
+# (a RuntimeError subclass).
+OOM_ERRORS = (MemoryError, getattr(torch, "OutOfMemoryError", MemoryError))
+# On CPU, PyTorch reports a failed allocation as a plain RuntimeError whose message
+# contains this text (measured on PyTorch 2.16). A regression test triggers a real
+# failing allocation, so a changed message is noticed when PyTorch is upgraded.
+CPU_OOM_MARKER = "can't allocate memory"
+
 Builder = Callable[[str], tuple[torch.nn.Module, Callable, list[str]]]
 State = Literal["loading", "ready", "failed"]
 
@@ -54,6 +62,21 @@ def class_probabilities(logits: torch.Tensor) -> torch.Tensor:
         Probabilities of the same shape; each row sums to 1.
     """
     return torch.softmax(logits, dim=-1)
+
+
+def _is_out_of_memory(exc: Exception) -> bool:
+    """Return whether an exception means that memory ran out.
+
+    Args:
+        exc: Exception raised while running the model.
+
+    Returns:
+        ``True`` for ``MemoryError``, PyTorch's ``OutOfMemoryError`` and the
+        ``RuntimeError`` that PyTorch raises when a CPU allocation fails.
+    """
+    if isinstance(exc, OOM_ERRORS):
+        return True
+    return isinstance(exc, RuntimeError) and CPU_OOM_MARKER in str(exc)
 
 
 def _weights_label(name: str) -> str:
@@ -139,6 +162,10 @@ class ModelService:
     def predict(self, tensor: torch.Tensor, top_k: int) -> list[dict]:
         """Return the ``top_k`` most likely classes for one preprocessed image.
 
+        Every failure inside the model is logged with a stack trace and turned
+        into an ``AppError`` with a fixed message, so internal details never
+        reach the client.
+
         Args:
             tensor: Input of shape ``(1, 3, 224, 224)``.
             top_k: Number of classes to return.
@@ -148,8 +175,11 @@ class ModelService:
             confidence from highest to lowest, with ranks starting at 1.
 
         Raises:
-            AppError: ``MODEL_NOT_READY`` if the model is not serving, or
-                ``INVALID_PARAMETER`` if ``top_k`` is out of range.
+            AppError: ``MODEL_NOT_READY`` if the model is not serving,
+                ``INVALID_PARAMETER`` if ``top_k`` is out of range,
+                ``MODEL_ERROR`` for a wrong input shape (a server bug, because
+                preprocessing guarantees the shape) or any other inference
+                failure, and ``OUT_OF_MEMORY`` when memory runs out.
         """
         if not self.is_ready:
             raise AppError(ErrorCode.MODEL_NOT_READY, "Model is not ready.")
@@ -162,9 +192,22 @@ class ModelService:
                 {"parameter": "top_k", "min": 1, "max": max_k, "actual": top_k},
             )
 
-        with torch.inference_mode():
-            probabilities = class_probabilities(self._model(tensor))
-            values, indices = torch.topk(probabilities, top_k, dim=-1)
+        if list(tensor.shape) != INPUT_SHAPE:
+            logger.error("Unexpected input shape %s, expected %s", list(tensor.shape), INPUT_SHAPE)
+            raise AppError(ErrorCode.MODEL_ERROR, "Model input has an unexpected shape.")
+
+        try:
+            with torch.inference_mode():
+                probabilities = class_probabilities(self._model(tensor))
+                values, indices = torch.topk(probabilities, top_k, dim=-1)
+        except Exception as exc:
+            if _is_out_of_memory(exc):
+                logger.exception("Out of memory during inference")
+                raise AppError(
+                    ErrorCode.OUT_OF_MEMORY, "Not enough memory to process the request."
+                ) from exc
+            logger.exception("Inference failed")
+            raise AppError(ErrorCode.MODEL_ERROR, "Inference failed.") from exc
 
         return [
             {"rank": rank, "class_name": self._categories[index], "confidence": value}
@@ -176,16 +219,21 @@ class ModelService:
     def info(self) -> dict:
         """Return static information about the served model.
 
+        The result does not depend on whether the model has been loaded: the
+        class count comes from the weights metadata, which needs no download.
+        Readiness is reported by ``/health``, not here.
+
         Returns:
             A dict with the model name, framework, framework version, weights
-            name, input shape and number of output classes (0 until loaded).
+            name, input shape and number of output classes.
         """
         name = self._settings.model_name
+        _, weights = MODEL_REGISTRY[name]
         return {
             "name": name,
             "framework": "pytorch",
             "version": torch.__version__,
             "weights": _weights_label(name),
             "input_shape": list(INPUT_SHAPE),
-            "output_classes": len(self._categories),
+            "output_classes": len(weights.meta["categories"]),
         }
