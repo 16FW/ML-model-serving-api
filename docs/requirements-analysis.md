@@ -32,7 +32,7 @@
 
 ### 1.2 동시 처리 한도(세마포어)의 범위
 
-MAX_CONCURRENT_INFERENCES는 이름과 달리 추론만이 아니라 디코딩, 전처리, 추론을 묶은 구간의 동시 실행 수를 제한한다.
+MAX_CONCURRENT_PREDICTIONS는 디코딩, 전처리, 추론을 묶은 작업(prediction) 하나의 동시 실행 수를 제한한다. REQUESTS가 아니라 PREDICTIONS로 정한 이유는 /health, /info, 업로드 수신은 제한 대상이 아니기 때문이다. TORCH_NUM_THREADS와는 MAX_CONCURRENT_PREDICTIONS x TORCH_NUM_THREADS <= 코어 수 관계가 되도록 맞춘다.
 
 - 메모리는 디코딩에서 커진다. 텐서는 약 0.6MB지만 디코딩된 이미지는 최대 약 48 MiB이고, 모드 변환 사본까지 요청당 약 110 MiB가 필요하다. 추론만 제한하면 동시 10개에서 약 1.1GB가 더 필요해 2GB 상한에 가까워진다.
 - 디코딩과 추론은 같은 CPU(2 vCPU)를 쓰므로 겹쳐도 이득이 작다.
@@ -109,7 +109,7 @@ P95는 전체 요청 중 95%가 해당 시간 이내에 완료되었다는 의�
 
 ## 5. 에러 코드 설계
 
-스펙 문서에서 에러 코드 목록을 확인하지 못해, 입력 종류마다 고유 코드를 요구하는 스펙 취지에 맞춰 직접 설계했다. 스펙 목록을 확인하면 이름을 맞춘다.
+스펙의 코드 이름에 맞춰 INVALID_IMAGE_FORMAT, INVALID_PARAMETER, TIMEOUT, OUT_OF_MEMORY를 사용한다. 나머지 코드는 입력 종류마다 고유 코드를 요구하는 스펙 취지에 맞춰 직접 설계했다.
 
 | 에러 코드 | 상태 | 언제 |
 |---|---|---|
@@ -117,12 +117,12 @@ P95는 전체 요청 중 95%가 해당 시간 이내에 완료되었다는 의�
 | EMPTY_FILE | 400 | 파일 크기가 0 |
 | FILE_TOO_LARGE | 413 | 10MB 초과 |
 | UNSUPPORTED_MEDIA_TYPE | 415 | 허용 형식이 아님 |
-| INVALID_IMAGE | 400 | 형식은 맞지만 손상되어 열 수 없음 |
+| INVALID_IMAGE_FORMAT | 400 | 형식은 맞지만 손상되어 열 수 없음 |
 | IMAGE_DIMENSIONS_TOO_LARGE | 400 | 한 변이 4096 초과 |
-| INVALID_TOP_K | 400 | top_k가 1~10 범위 밖 |
+| INVALID_PARAMETER | 400 | top_k가 1~10 범위 밖 |
 | MODEL_NOT_READY | 503 | 워밍업 전. Retry-After 헤더를 붙인다. |
 | SERVER_BUSY | 503 | 동시 추론 한도를 넘어 대기열이 가득 참 |
-| INFERENCE_TIMEOUT | 504 | 30초 초과 |
+| TIMEOUT | 504 | 30초 초과 |
 | MODEL_ERROR | 500 | 추론 중 모델 쪽 오류 |
 | INTERNAL_ERROR | 500 | 그 외 예상하지 못한 오류 |
 

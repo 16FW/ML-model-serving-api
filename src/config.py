@@ -26,7 +26,7 @@ class Settings(BaseSettings):
     top_k_default: int = Field(5, ge=1, le=10)
     top_k_max: int = Field(10, ge=1, le=10)
 
-    max_concurrent_inferences: int = Field(1, ge=1)
+    max_concurrent_predictions: int = Field(1, ge=1)
     torch_num_threads: int | None = Field(None, ge=1)
     retry_after_seconds: int = Field(60, ge=1)
 

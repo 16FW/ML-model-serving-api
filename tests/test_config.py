@@ -28,7 +28,7 @@ def test_defaults():
     assert s.request_timeout_seconds == 30
     assert s.top_k_default == 5
     assert s.top_k_max == 10
-    assert s.max_concurrent_inferences == 1
+    assert s.max_concurrent_predictions == 1
     assert s.torch_num_threads is None
     assert s.retry_after_seconds == 60
     assert s.log_level == "INFO"
@@ -50,7 +50,7 @@ def test_env_override(monkeypatch):
         ("MAX_FILE_SIZE_MB", "-1"),
         ("MAX_IMAGE_DIMENSION", "0"),
         ("REQUEST_TIMEOUT_SECONDS", "0"),
-        ("MAX_CONCURRENT_INFERENCES", "0"),
+        ("MAX_CONCURRENT_PREDICTIONS", "0"),
         ("TORCH_NUM_THREADS", "0"),
         ("MODEL_NAME", "vgg16"),
         ("LOG_FORMAT", "xml"),
