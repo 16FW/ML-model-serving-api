@@ -1,3 +1,5 @@
+"""Application settings loaded from environment variables and ``.env``."""
+
 from functools import lru_cache
 from typing import Literal
 
@@ -6,11 +8,33 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
+    """Runtime configuration for the model serving API.
+
+    Values are read from environment variables first, then from ``.env``,
+    and finally from the defaults below. Invalid values fail at startup.
+
+    Attributes:
+        environment: Deployment environment, ``development`` or ``production``.
+        host: Interface the server binds to. Defaults to localhost.
+        port: TCP port the server listens on.
+        model_name: Which classification model to load.
+        max_file_size_mb: Maximum upload size in megabytes (capped at 10).
+        max_image_dimension: Maximum image width or height in pixels.
+        request_timeout_seconds: Per-request time limit in seconds (capped at 30).
+        top_k_default: Number of predictions returned when ``top_k`` is omitted.
+        top_k_max: Largest ``top_k`` a client may request.
+        max_concurrent_predictions: Maximum predictions running at the same time.
+        torch_num_threads: PyTorch intra-op threads, or ``None`` for the default.
+        retry_after_seconds: Value of the ``Retry-After`` header on 503 responses.
+        log_level: Minimum log level.
+        log_format: ``json`` for structured logs, ``text`` for human-readable logs.
+    """
+
     model_config = SettingsConfigDict(
         env_file=".env",
         extra="ignore",
         protected_namespaces=(),
-	env_ignore_empty=True,
+        env_ignore_empty=True,
     )
 
     environment: Literal["development", "production"] = "development"
@@ -35,10 +59,19 @@ class Settings(BaseSettings):
 
     @property
     def max_file_size_bytes(self) -> int:
+        """Return the upload size limit in bytes."""
         return self.max_file_size_mb * 1024 * 1024
 
     @model_validator(mode="after")
     def check_top_k(self) -> "Settings":
+        """Ensure the default ``top_k`` does not exceed the maximum.
+
+        Returns:
+            The validated settings instance.
+
+        Raises:
+            ValueError: If ``top_k_default`` is greater than ``top_k_max``.
+        """
         if self.top_k_default > self.top_k_max:
             raise ValueError("TOP_K_DEFAULT must be <= TOP_K_MAX")
         return self
@@ -46,4 +79,9 @@ class Settings(BaseSettings):
 
 @lru_cache
 def get_settings() -> Settings:
+    """Return the cached application settings.
+
+    Returns:
+        The process-wide ``Settings`` instance, created on first call.
+    """
     return Settings()

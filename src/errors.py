@@ -1,7 +1,11 @@
+"""Application error codes and the exception raised for API errors."""
+
 from enum import Enum
 
 
 class ErrorCode(str, Enum):
+    """Machine-readable error codes returned in API error responses."""
+
     MISSING_FILE = "MISSING_FILE"
     EMPTY_FILE = "EMPTY_FILE"
     FILE_TOO_LARGE = "FILE_TOO_LARGE"
@@ -15,7 +19,7 @@ class ErrorCode(str, Enum):
     MODEL_ERROR = "MODEL_ERROR"
     OUT_OF_MEMORY = "OUT_OF_MEMORY"
     INTERNAL_ERROR = "INTERNAL_ERROR"
-    
+
 
 ERROR_STATUS: dict[ErrorCode, int] = {
     ErrorCode.MISSING_FILE: 400,
@@ -35,8 +39,18 @@ ERROR_STATUS: dict[ErrorCode, int] = {
 
 RETRY_AFTER_CODES = frozenset({ErrorCode.MODEL_NOT_READY, ErrorCode.SERVER_BUSY})
 
+
 class AppError(Exception):
-    def __init__(self, code: ErrorCode, message: str, details: dict | None = None):
+    """Exception that carries an error code and is rendered as a JSON error."""
+
+    def __init__(self, code: ErrorCode, message: str, details: dict | None = None) -> None:
+        """Create an application error.
+
+        Args:
+            code: Error code that determines the HTTP status.
+            message: Human-readable description of the problem.
+            details: Optional extra fields to include in the response.
+        """
         super().__init__(message)
         self.code = code
         self.message = message
