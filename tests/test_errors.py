@@ -57,3 +57,8 @@ def test_invalid_parameter_carries_parameter_name():
     )
     assert err.status_code == 400
     assert err.details["parameter"] == "top_k"
+
+
+def test_every_503_carries_retry_after():
+    codes_503 = {code for code in ErrorCode if AppError(code, "x").status_code == 503}
+    assert codes_503 == RETRY_AFTER_CODES

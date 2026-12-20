@@ -37,7 +37,9 @@ ERROR_STATUS: dict[ErrorCode, int] = {
     ErrorCode.INTERNAL_ERROR: 500,
 }
 
-RETRY_AFTER_CODES = frozenset({ErrorCode.MODEL_NOT_READY, ErrorCode.SERVER_BUSY})
+RETRY_AFTER_CODES = frozenset(
+    {ErrorCode.MODEL_NOT_READY, ErrorCode.SERVER_BUSY, ErrorCode.OUT_OF_MEMORY}
+)
 
 
 class AppError(Exception):
