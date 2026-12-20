@@ -16,6 +16,7 @@ def clean_env(monkeypatch):
 def make_settings():
     return Settings(_env_file=None)
 
+
 def test_defaults():
     s = make_settings()
     assert s.environment == "development"
@@ -34,12 +35,14 @@ def test_defaults():
     assert s.log_level == "INFO"
     assert s.log_format == "json"
 
+
 def test_env_override(monkeypatch):
     monkeypatch.setenv("PORT", "9000")
     monkeypatch.setenv("MODEL_NAME", "resnet50")
     s = make_settings()
     assert s.port == 9000
     assert s.model_name == "resnet50"
+
 
 @pytest.mark.parametrize(
     "name,value",
@@ -83,7 +86,6 @@ def test_invalid_values_raise(monkeypatch, name, value):
 def test_boundary_values_are_accepted(monkeypatch, name, value):
     monkeypatch.setenv(name, value)
     make_settings()
-
 
 
 def test_top_k_default_must_not_exceed_max(monkeypatch):
