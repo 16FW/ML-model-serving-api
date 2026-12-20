@@ -109,7 +109,7 @@ P95는 전체 요청 중 95%가 해당 시간 이내에 완료되었다는 의�
 
 ## 5. 에러 코드 설계
 
-스펙의 코드 이름에 맞춰 INVALID_IMAGE_FORMAT, INVALID_PARAMETER, TIMEOUT, OUT_OF_MEMORY를 사용한다. 나머지 코드는 입력 종류마다 고유 코드를 요구하는 스펙 취지에 맞춰 직접 설계했다.
+스펙에 이름이 정해진 코드는 INVALID_IMAGE_FORMAT, INVALID_PARAMETER, TIMEOUT, OUT_OF_MEMORY이고, 나머지는 직접 설계했다.
 
 | 에러 코드 | 상태 | 언제 |
 |---|---|---|
@@ -119,12 +119,13 @@ P95는 전체 요청 중 95%가 해당 시간 이내에 완료되었다는 의�
 | UNSUPPORTED_MEDIA_TYPE | 415 | 허용 형식이 아님 |
 | INVALID_IMAGE_FORMAT | 400 | 형식은 맞지만 손상되어 열 수 없음 |
 | IMAGE_DIMENSIONS_TOO_LARGE | 400 | 한 변이 4096 초과 |
-| INVALID_PARAMETER | 400 | top_k가 1~10 범위 밖 |
+| INVALID_PARAMETER | 400 | top_k 같은 파라미터가 범위를 벗어남. details에 parameter, min, max, actual을 담는다. |
 | MODEL_NOT_READY | 503 | 워밍업 전. Retry-After 헤더를 붙인다. |
-| SERVER_BUSY | 503 | 동시 추론 한도를 넘어 대기열이 가득 참 |
+| OUT_OF_MEMORY | 503 | 메모리 부족으로 요청을 처리할 수 없음. |
 | TIMEOUT | 504 | 30초 초과 |
 | MODEL_ERROR | 500 | 추론 중 모델 쪽 오류 |
 | INTERNAL_ERROR | 500 | 그 외 예상하지 못한 오류 |
+| SERVER_BUSY | 503 | 동시 처리 한도(MAX_CONCURRENT_PREDICTIONS)에 도달. Retry-After 헤더를 붙인다. |
 
 원칙: 클라이언트가 고치면 되는 문제는 4xx, 서버 쪽 문제는 5xx다. 재시도하면 되는 503(MODEL_NOT_READY, SERVER_BUSY)에는 Retry-After 헤더를 붙인다. 504는 요청 처리가 오래 걸린 경우라 Retry-After를 붙이지 않는다. 에러 코드 문자열은 클라이언트와의 계약이므로 테스트로 이름과 상태를 고정했다.
 
@@ -135,4 +136,5 @@ P95는 전체 요청 중 95%가 해당 시간 이내에 완료되었다는 의�
 - TOP_K_DEFAULT가 TOP_K_MAX보다 크면 시작 시 실패한다.
 - 빈 문자열 환경변수는 설정하지 않은 것으로 취급한다(env_ignore_empty). Compose에서 TORCH_NUM_THREADS=처럼 비어서 들어와도 시작에 실패하지 않게 하기 위해서다. 부작용으로 PORT=처럼 빈 값도 에러 없이 기본값이 적용된다.
 - 필드 이름 model_name이 pydantic의 protected namespace와 충돌하지 않도록 protected_namespaces를 비웠다.
-- MAX_IMAGE_DIMENSION은 보안 요구사항(10,000 이하)을 설정으로 어길 수 없도록 le=10000으로 상한을 둔다.
+- MAX_FILE_SIZE_MB는 le=10, REQUEST_TIMEOUT_SECONDS는 le=30으로 스펙의 최댓값을 설정으로 넘을 수 없게 한다.
+- HOST 기본값은 127.0.0.1이다. 컨테이너에서는 HOST=0.0.0.0으로 명시해서 연다.
