@@ -13,8 +13,9 @@ class ErrorCode(str, Enum):
     SERVER_BUSY = "SERVER_BUSY"
     TIMEOUT = "TIMEOUT"
     MODEL_ERROR = "MODEL_ERROR"
+    OUT_OF_MEMORY = "OUT_OF_MEMORY"
     INTERNAL_ERROR = "INTERNAL_ERROR"
-
+    
 
 ERROR_STATUS: dict[ErrorCode, int] = {
     ErrorCode.MISSING_FILE: 400,
@@ -28,6 +29,7 @@ ERROR_STATUS: dict[ErrorCode, int] = {
     ErrorCode.SERVER_BUSY: 503,
     ErrorCode.TIMEOUT: 504,
     ErrorCode.MODEL_ERROR: 500,
+    ErrorCode.OUT_OF_MEMORY: 503,
     ErrorCode.INTERNAL_ERROR: 500,
 }
 
