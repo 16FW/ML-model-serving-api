@@ -14,14 +14,14 @@ class Settings(BaseSettings):
     )
 
     environment: Literal["development", "production"] = "development"
-    host: str = "0.0.0.0"
+    host: str = "127.0.0.1"
     port: int = Field(8000, ge=1, le=65535)
 
     model_name: Literal["mobilenet_v2", "resnet50"] = "mobilenet_v2"
 
-    max_file_size_mb: int = Field(10, ge=1)
+    max_file_size_mb: int = Field(10, ge=1, le=10)
     max_image_dimension: int = Field(4096, ge=1, le=10000)
-    request_timeout_seconds: int = Field(30, ge=1)
+    request_timeout_seconds: int = Field(30, ge=1, le=30)
 
     top_k_default: int = Field(5, ge=1, le=10)
     top_k_max: int = Field(10, ge=1, le=10)
