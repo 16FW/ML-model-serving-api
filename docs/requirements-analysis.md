@@ -138,3 +138,10 @@ P95는 전체 요청 중 95%가 해당 시간 이내에 완료되었다는 의�
 - 필드 이름 model_name이 pydantic의 protected namespace와 충돌하지 않도록 protected_namespaces를 비웠다.
 - MAX_FILE_SIZE_MB는 le=10, REQUEST_TIMEOUT_SECONDS는 le=30으로 스펙의 최댓값을 설정으로 넘을 수 없게 한다.
 - HOST 기본값은 127.0.0.1이다. 컨테이너에서는 HOST=0.0.0.0으로 명시해서 연다.
+
+## 7. 전처리 결정
+
+- 전처리 리사이즈 크기는 스펙 예시 대신 torchvision 가중치가 정의한 값(IMAGENET1K_V2: 리사이즈 232, 센터 크롭 224)을 따른다. MobileNetV2와 ResNet-50 모두 같은 값이다. 공개 정확도가 이 전처리 기준으로 측정되었고, FR-1.3은 224 크롭과 ImageNet 정규화만 요구하기 때문이다.
+- 투명 영역이 있는 이미지(RGBA, 투명 PNG/GIF)는 흰 배경에 합성한 뒤 RGB로 변환한다. 단순 변환은 투명 픽셀을 검정으로 바꿔 예측을 왜곡한다.
+- 이미지 형식은 확장자나 Content-Type이 아니라 파일 내용(매직 바이트)으로 판단하며, JPEG, PNG, BMP, GIF만 허용한다.
+- 크기는 디코딩 전에 헤더로 검사하고(4096 초과 거부), 손상 여부는 디코딩 시점에 검사한다.
