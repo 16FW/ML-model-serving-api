@@ -172,30 +172,39 @@ P95는 전체 요청 중 95%가 해당 시간 이내에 완료되었다는 의�
 
 - 파이썬이 잡을 수 있는 메모리 부족은 일부뿐이다. 컨테이너 메모리 한도를 넘으면 커널이 프로세스를 강제 종료(OOMKilled, 종료 코드 137)하며 이는 예외로 잡을 수 없다. 재시작 정책과 모니터링으로 대응한다(S5, S6).
 
-
 ## 11. API 설계 (S4)
 
-### 11.1 결정
+### 11.1 스펙과 일치시킨 부분
 
-- 앱은 팩토리(create_app)로 만들고 설정과 모델 서비스를 주입한다. 테스트가 실제 가중치 없이 ready, loading, failed 상태를 모두 만들 수 있다.
-- 모델 로딩은 시작 시 백그라운드 스레드에서 한다. 서버가 바로 떠서 로딩 중에도 /health가 503과 "Model is loading"을 응답할 수 있다.
-- /info는 모델 상태와 무관하게 200으로 응답한다. 준비 여부는 /health가 말한다.
-- 에러 응답은 error_response 한 함수에서 만든다. 형식은 {"error": {"code", "message", "details"}}이다.
-- details는 항상 객체다. 상세가 없으면 {}를 보낸다(null 아님).
-- 예상하지 못한 예외는 미들웨어에서 잡아 INTERNAL_ERROR(500)와 고정 문구로 응답하고, 스택 트레이스는 ERROR 로그에만 남긴다. 전역 예외 핸들러는 미들웨어 바깥에서 실행되어 요청 ID가 이미 사라지기 때문이다.
-- 모든 응답에 X-Request-ID 헤더를 붙이고, 같은 값이 로그의 correlation_id가 된다.
+| 항목 | 스펙 | 구현 |
+|---|---|---|
+| 응답 헤더 | X-Correlation-ID (요청의 X-Request-ID는 선택) | 같음. 요청 ID는 [A-Za-z0-9._-]{1,64}일 때만 채택하고, 아니면 새 UUID를 만든다(로그 오염 방지) |
+| 에러 JSON | success:false, error{code,message,correlation_id,timestamp,details} | 같음. details는 항상 객체이고 없으면 {}이다 |
+| /health 정상 | 200, status, model_loaded, model_name, uptime_seconds, timestamp | 같음 |
+| /health 비정상 | 503, status unhealthy, model_loaded false, reason, timestamp | 같음. 모든 503에 Retry-After를 붙인다 |
+| /info | model{}, api{version,endpoints}, limits{} | 같음. /info는 모델 준비 여부와 무관하게 200이다 |
+| JSON 출력 | 개발 환경은 들여쓰기, 운영은 압축 | settings.environment로 결정 |
+| 시각 | ISO 8601 UTC | 밀리초 정밀도, Z 접미사 |
+
+### 11.2 결정
+
+- 앱은 팩토리(create_app)로 만들고 설정과 모델 서비스를 주입해, 테스트가 실제 가중치 없이 ready, loading, failed 상태를 모두 만든다.
+- 모델 로딩은 시작 시 백그라운드 스레드에서 한다. 서버가 바로 떠서 로딩 중에도 /health가 503과 "Model is loading"을 응답한다.
+- 모든 503에 Retry-After를 붙인다. 스펙이 "503 응답"에 이 헤더를 요구하고, 규칙이 하나라 클라이언트가 단순하다. 로드 실패는 기다려도 낫지 않지만 같은 규칙을 따른다.
+- 에러 응답은 error_response 한 함수에서 만든다.
+- 예상하지 못한 예외는 미들웨어에서 잡아 INTERNAL_ERROR(500)와 고정 문구로 응답하고, 스택 트레이스는 ERROR 로그에만 남긴다. 전역 예외 핸들러는 미들웨어 바깥에서 실행되어 상관 ID가 이미 사라지기 때문이다.
 - 서버는 워커 1개로 실행한다. 워커마다 모델을 따로 올리므로 워커를 늘리면 메모리가 곱절로 든다.
+- 파일 이름은 스펙 구조의 src/app.py 대신 src/main.py로 두었다(uvicorn src.main:app의 관례). 기능에는 영향이 없다.
 
-### 11.2 엔드포인트별 응답
+### 11.3 스펙 확장과 스펙 안의 불일치
 
-| 엔드포인트 | 상태 | 응답 | Retry-After |
-|---|---|---|---|
-| GET /health | 준비됨 | 200 {"status": "healthy"} | 없음 |
-| GET /health | 로딩 중 | 503 {"status": "unhealthy", "reason": "Model is loading"} | 있음 |
-| GET /health | 로드 실패 | 503 reason "Model failed to load" | 없음 (기다려도 낫지 않음) |
-| GET /info | 항상 | 200 모델 정보 | 없음 |
+- SERVER_BUSY는 스펙의 에러 코드 목록에 없는 우리의 확장이다. 스펙은 503 설명에 "overload"를 언급할 뿐 전용 코드를 두지 않는다. 429(RATE_LIMIT_EXCEEDED)는 선택 기능이라 쓰지 않는다.
+- 상관 ID 형식: 스펙 예시는 req-12345678인데 헤더 설명은 UUID이다. UUID(uuid4)로 정했다.
+- /info의 model에는 weights를 노출하지 않는다(스펙 필드가 아님). 서비스 내부의 info()에는 남긴다.
+- api.endpoints의 원소 형식은 스펙에서 확인하지 못해 "POST /predict" 형태의 문자열로 가정했다. ENDPOINTS 상수 한 곳만 고치면 된다.
+- latency_ms의 형식(스펙 예시는 정수 234)은 S4-b에서 정한다.
 
-### 11.3 알려진 한계 (임시)
+### 11.4 알려진 한계 (임시)
 
 - starlette TestClient가 httpx 대신 httpx2를 권장한다는 경고가 뜬다. 동작에는 영향이 없고 S5에서 의존성을 정리할 때 다룬다.
-- 에러 JSON 모양, /health 응답 모양, 로딩 중 reason 문구는 스펙 확인 전의 추정이다. 스펙과 다르면 error_response, health(), LOADING_REASON 세 곳만 고친다.
+- FastAPI 기본 오류(없는 경로 404, 허용되지 않는 메서드 405, 요청 검증 422)는 아직 위 에러 JSON을 따르지 않는다. S4-b에서 /predict의 폼 검증과 함께 처리한다.
