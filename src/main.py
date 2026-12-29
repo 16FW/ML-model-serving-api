@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, FastAPI, Request, Response
 
+from src.body_limit import BodySizeLimitMiddleware, keep_uploads_in_memory
 from src.config import Settings, get_settings
 from src.errors import ERROR_STATUS, RETRY_AFTER_CODES, AppError, ErrorCode
 from src.logging_config import correlation_id_var, setup_logging
@@ -26,6 +27,7 @@ LOADING_REASON = "Model is loading"
 API_VERSION = "1.0.0"
 ENDPOINTS = ["POST /predict", "GET /health", "GET /info"]
 VALID_REQUEST_ID = re.compile(r"[A-Za-z0-9._-]{1,64}")
+GUARDED_PATHS = ("/predict",)
 
 router = APIRouter()
 
@@ -228,6 +230,23 @@ def create_app(
     app.state.settings = settings
     app.state.service = service
     app.state.started_at = time.monotonic()
+
+    def file_too_large() -> Response:
+        return error_response(
+            settings,
+            ErrorCode.FILE_TOO_LARGE,
+            f"File exceeds the {settings.max_file_size_mb} MB limit.",
+            {"max_file_size_mb": settings.max_file_size_mb},
+        )
+
+    keep_uploads_in_memory(settings.max_body_bytes)
+    # Added first, so it runs inside request_context and 413s carry a correlation ID.
+    app.add_middleware(
+        BodySizeLimitMiddleware,
+        max_body_bytes=settings.max_body_bytes,
+        paths=GUARDED_PATHS,
+        reject=file_too_large,
+    )
     app.middleware("http")(request_context)
     app.add_exception_handler(AppError, handle_app_error)
     app.include_router(router)
