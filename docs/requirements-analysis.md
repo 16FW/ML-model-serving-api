@@ -208,3 +208,14 @@ P95는 전체 요청 중 95%가 해당 시간 이내에 완료되었다는 의�
 
 - starlette TestClient가 httpx 대신 httpx2를 권장한다는 경고가 뜬다. 동작에는 영향이 없고 S5에서 의존성을 정리할 때 다룬다.
 - FastAPI 기본 오류(없는 경로 404, 허용되지 않는 메서드 405, 요청 검증 422)는 아직 위 에러 JSON을 따르지 않는다. S4-b에서 /predict의 폼 검증과 함께 처리한다.
+
+### 11.5 업로드 저장 방식과 본문 크기 제한 (S4-b)
+
+- 실험(scripts/check_upload_spool.py, Starlette 1.10.0): 파일 파트가 spool_max_size(기본 1MB)를 넘으면 임시 파일(디스크)로 넘어간다. 0.5MB는 메모리(rolled_to_disk False), 2MB와 5MB는 디스크(True)였다. 기본 동작은 NFR-3.2(파일을 디스크에 저장하지 않음)와 충돌한다.
+- 결정(A): 스풀 임계값을 본문 한도(max_body_bytes)로 올려 한도 안의 업로드는 모두 메모리에 둔다. 앱 코드가 보장하고 테스트로 증명할 수 있기 때문이다. 컨테이너의 --read-only와 --tmpfs /tmp(B)는 S5에서 이중 방어로 추가한다. tmpfs는 size 옵션으로 총량 상한을 둘 수 있는 장점이 있다.
+- 한계: MultiPartParser.spool_max_size는 라이브러리의 클래스 속성이라 프로세스 전체에 적용되고 버전에 민감하다. Starlette를 올려 방식이 바뀌면 test_uploads_up_to_the_limit_stay_in_memory가 실패해 알려 준다.
+- 한계: 업로드 수신은 동시성 세마포어 바깥이라, 동시 업로드 N개는 최대 N x 10MB를 메모리에 둔다. S5의 컨테이너 메모리 제한으로 막는다.
+- 핸들러가 실행될 때는 Starlette가 이미 본문 전체를 받아 파싱한 뒤이므로, 핸들러에서 청크로 읽으며 10MB를 막는 방식(S0의 초안)은 너무 늦다. 그래서 핸들러 앞의 ASGI 미들웨어(src/body_limit.py)가 막는다.
+- 본문 한도 = 파일 한도 + 64KB(multipart 경계와 top_k 같은 작은 필드를 위한 여유). Content-Length가 한도를 넘으면 본문을 읽지 않고 413, 헤더가 없거나 거짓이면 수신 바이트를 세다가 넘는 순간 읽기를 중단하고 413을 보낸다. 중단 후 안쪽 앱이 보내는 응답(FastAPI가 파싱 예외를 바꾼 400 등)은 버린다. 파싱 후 file.size로 정확한 파일 크기를 다시 검사한다(S4-b-3).
+- 미들웨어 순서: 본문 제한을 먼저 등록하고 request_context를 나중에 등록해 request_context가 바깥에 오게 한다. 413 응답에도 X-Correlation-ID가 붙는다.
+- QUEUE_WAIT_TIMEOUT_SECONDS(기본 5초, 0보다 크고 REQUEST_TIMEOUT_SECONDS 이하): 슬롯이 하나일 때 N번째 대기 요청의 대기는 대략 N x 요청당 처리 시간이다. S1 측정에서 추론은 MobileNetV2 p50 약 16ms, ResNet-50 p50 약 76ms이고 디코딩과 전처리를 더해도 요청당 약 50~150ms이므로, 동시 10개면 대기는 약 0.5~1.5초다. 5초는 그 3~10배의 여유다. 이를 넘어 기다리면 서버가 밀린 상태이므로 SERVER_BUSY(503, Retry-After)로 돌려보낸다.
