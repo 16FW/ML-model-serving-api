@@ -29,6 +29,8 @@ def test_app_error_carries_code_and_status():
         (ErrorCode.INVALID_IMAGE_FORMAT, 400),
         (ErrorCode.IMAGE_DIMENSIONS_TOO_LARGE, 400),
         (ErrorCode.INVALID_PARAMETER, 400),
+        (ErrorCode.NOT_FOUND, 404),
+        (ErrorCode.METHOD_NOT_ALLOWED, 405),
         (ErrorCode.MODEL_NOT_READY, 503),
         (ErrorCode.SERVER_BUSY, 503),
         (ErrorCode.TIMEOUT, 504),

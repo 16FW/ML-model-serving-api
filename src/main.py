@@ -1,22 +1,23 @@
 """FastAPI application: app factory, request middleware, error handlers and routes."""
 
 import asyncio
-import json
 import logging
 import re
 import time
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
-from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, FastAPI, Request, Response
+from fastapi.exceptions import RequestValidationError
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from src.body_limit import BodySizeLimitMiddleware, keep_uploads_in_memory
 from src.config import Settings, get_settings
-from src.errors import ERROR_STATUS, RETRY_AFTER_CODES, AppError, ErrorCode
+from src.errors import AppError, ErrorCode
 from src.logging_config import correlation_id_var, setup_logging
 from src.model_loader import ModelService
+from src.responses import error_response, json_response, retry_after_headers, utc_timestamp
 from src.schemas import HealthResponse, InfoResponse
 
 logger = logging.getLogger(__name__)
@@ -32,74 +33,51 @@ GUARDED_PATHS = ("/predict",)
 router = APIRouter()
 
 
-def utc_timestamp() -> str:
-    """Return the current UTC time as an ISO 8601 string with millisecond precision."""
-    return datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
-
-
-def json_response(
-    settings: Settings, content: dict, status_code: int = 200, headers: dict | None = None
-) -> Response:
-    """Serialize ``content`` as JSON, indented in development and compact otherwise.
-
-    Args:
-        settings: Application settings; ``environment`` selects the style.
-        content: JSON-serializable body.
-        status_code: HTTP status of the response.
-        headers: Extra response headers.
-
-    Returns:
-        A JSON response.
-    """
-    if settings.environment == "development":
-        body = json.dumps(content, indent=2)
-    else:
-        body = json.dumps(content, separators=(",", ":"))
-    return Response(
-        content=body, status_code=status_code, headers=headers, media_type="application/json"
-    )
-
-
-def retry_after_headers(settings: Settings) -> dict:
-    """Return the ``Retry-After`` header used by every 503 response."""
-    return {"Retry-After": str(settings.retry_after_seconds)}
-
-
-def error_response(settings: Settings, code: ErrorCode, message: str, details: dict) -> Response:
-    """Build the standard JSON error response.
-
-    This is the only place that decides the shape of an error body, so a spec
-    change to the format touches a single function.
-
-    Args:
-        settings: Application settings.
-        code: Error code that determines the HTTP status.
-        message: Human-readable description for the client.
-        details: Extra fields, such as which parameter was invalid; may be empty.
-
-    Returns:
-        A JSON response with the status of ``code`` and, for retryable codes,
-        a ``Retry-After`` header.
-    """
-    headers = retry_after_headers(settings) if code in RETRY_AFTER_CODES else None
-    content = {
-        "success": False,
-        "error": {
-            "code": code.value,
-            "message": message,
-            "correlation_id": correlation_id_var.get(),
-            "timestamp": utc_timestamp(),
-            "details": details,
-        },
-    }
-    return json_response(settings, content, ERROR_STATUS[code], headers)
-
-
 async def handle_app_error(request: Request, exc: AppError) -> Response:
     """Render an ``AppError`` as the standard JSON error body."""
     if exc.status_code < 500:
         logger.warning("Request rejected: %s", exc.code.value)
     return error_response(request.app.state.settings, exc.code, str(exc), exc.details)
+
+
+async def handle_http_exception(request: Request, exc: StarletteHTTPException) -> Response:
+    """Render framework HTTP errors (404, 405, unreadable bodies) in the standard format.
+
+    A 404 becomes ``NOT_FOUND`` and a 405 ``METHOD_NOT_ALLOWED`` (keeping its
+    ``Allow`` header). Any other 4xx, such as a malformed multipart body,
+    becomes ``INVALID_PARAMETER`` with the reason in ``details``. A 5xx never
+    exposes the framework's text and becomes ``INTERNAL_ERROR``.
+    """
+    settings = request.app.state.settings
+    logger.warning("HTTP %d on %s %s", exc.status_code, request.method, request.url.path)
+    if exc.status_code == 404:
+        code, message, details = ErrorCode.NOT_FOUND, "The requested resource was not found.", {}
+    elif exc.status_code == 405:
+        code, message, details = (
+            ErrorCode.METHOD_NOT_ALLOWED,
+            "This method is not allowed for the requested resource.",
+            {},
+        )
+    elif exc.status_code < 500:
+        code, message = ErrorCode.INVALID_PARAMETER, "The request could not be understood."
+        details = {"reason": str(exc.detail)}
+    else:
+        code, message, details = ErrorCode.INTERNAL_ERROR, "Internal server error.", {}
+    return error_response(settings, code, message, details, headers=dict(exc.headers or {}))
+
+
+async def handle_validation_error(request: Request, exc: RequestValidationError) -> Response:
+    """Render FastAPI request validation errors as ``INVALID_PARAMETER``."""
+    errors = [
+        {"location": ".".join(str(part) for part in error["loc"]), "message": error["msg"]}
+        for error in exc.errors()
+    ]
+    return error_response(
+        request.app.state.settings,
+        ErrorCode.INVALID_PARAMETER,
+        "Request validation failed.",
+        {"errors": errors},
+    )
 
 
 async def request_context(
@@ -249,6 +227,8 @@ def create_app(
     )
     app.middleware("http")(request_context)
     app.add_exception_handler(AppError, handle_app_error)
+    app.add_exception_handler(StarletteHTTPException, handle_http_exception)
+    app.add_exception_handler(RequestValidationError, handle_validation_error)
     app.include_router(router)
     return app
 
