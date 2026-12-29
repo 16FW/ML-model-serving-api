@@ -219,3 +219,11 @@ P95는 전체 요청 중 95%가 해당 시간 이내에 완료되었다는 의�
 - 본문 한도 = 파일 한도 + 64KB(multipart 경계와 top_k 같은 작은 필드를 위한 여유). Content-Length가 한도를 넘으면 본문을 읽지 않고 413, 헤더가 없거나 거짓이면 수신 바이트를 세다가 넘는 순간 읽기를 중단하고 413을 보낸다. 중단 후 안쪽 앱이 보내는 응답(FastAPI가 파싱 예외를 바꾼 400 등)은 버린다. 파싱 후 file.size로 정확한 파일 크기를 다시 검사한다(S4-b-3).
 - 미들웨어 순서: 본문 제한을 먼저 등록하고 request_context를 나중에 등록해 request_context가 바깥에 오게 한다. 413 응답에도 X-Correlation-ID가 붙는다.
 - QUEUE_WAIT_TIMEOUT_SECONDS(기본 5초, 0보다 크고 REQUEST_TIMEOUT_SECONDS 이하): 슬롯이 하나일 때 N번째 대기 요청의 대기는 대략 N x 요청당 처리 시간이다. S1 측정에서 추론은 MobileNetV2 p50 약 16ms, ResNet-50 p50 약 76ms이고 디코딩과 전처리를 더해도 요청당 약 50~150ms이므로, 동시 10개면 대기는 약 0.5~1.5초다. 5초는 그 3~10배의 여유다. 이를 넘어 기다리면 서버가 밀린 상태이므로 SERVER_BUSY(503, Retry-After)로 돌려보낸다.
+
+### 11.6 프레임워크 에러도 같은 형식으로 (S4-b-3)
+
+- FR-3.1("모든 에러는 같은 형식")을 위해 AppError뿐 아니라 존재하지 않는 경로(404), 허용되지 않는 메서드(405), FastAPI의 요청 검증 오류, 본문 파싱 오류처럼 프레임워크가 만드는 에러도 모두 error_response로 렌더링한다. 공통 응답 함수는 src/responses.py에 있다.
+- 새 에러 코드 NOT_FOUND(404)와 METHOD_NOT_ALLOWED(405)를 추가해 총 15개가 되었다. 405 응답은 프레임워크가 준 Allow 헤더를 유지한다.
+- 요청 검증 오류(RequestValidationError)는 INVALID_PARAMETER(400)로 보내고 details.errors에 [{location, message}]를 담는다.
+- 그 밖의 4xx HTTPException(깨진 멀티파트 본문 등)은 INVALID_PARAMETER(400)로 보내고 이유를 details.reason에 담는다. 원래 상태 코드가 400이 아니면 400으로 바뀐다(코드가 상태를 결정하는 규칙 때문).
+- 프레임워크가 만든 5xx HTTPException은 내부 문구를 노출하지 않고 INTERNAL_ERROR(500)의 고정 문구로 바꾼다.
