@@ -54,6 +54,10 @@ class PredictionGate:
                 {"queue_wait_seconds": round(timeout, 2)},
             ) from exc
 
+    def release(self) -> None:
+        """Hand back a slot that was acquired but never used for work."""
+        self._semaphore.release()
+
     def start(self, work: Coroutine[Any, Any, T]) -> asyncio.Task[T]:
         """Run ``work`` in the slot that was just acquired.
 

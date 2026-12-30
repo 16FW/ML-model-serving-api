@@ -21,7 +21,7 @@ def fake_builder(name):
 
 
 def check_common_headers(response):
-    assert re.fullmatch(r"\d+ms", response.headers["x-response-time"])
+    assert re.fullmatch(r"\d+", response.headers["x-response-time"])
     assert CORRELATION_ID_HEADER.lower() in response.headers
     for name, value in SECURITY.items():
         assert response.headers[name] == value

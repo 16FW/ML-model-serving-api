@@ -128,7 +128,7 @@ async def request_context(
             )
         elapsed_ms = (time.perf_counter() - started) * 1000
         response.headers[CORRELATION_ID_HEADER] = request_id
-        response.headers[RESPONSE_TIME_HEADER] = f"{elapsed_ms:.0f}ms"
+        response.headers[RESPONSE_TIME_HEADER] = f"{elapsed_ms:.0f}"
         response.headers.update(SECURITY_HEADERS)
         logger.info(
             "%s %s -> %d in %.1f ms",

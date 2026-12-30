@@ -30,6 +30,7 @@ class Settings(BaseSettings):
         max_concurrent_predictions: Maximum predictions running at the same time.
         torch_num_threads: PyTorch intra-op threads, or ``None`` for the default.
         retry_after_seconds: Value of the ``Retry-After`` header on 503 responses.
+        busy_retry_after_seconds: ``Retry-After`` value for ``SERVER_BUSY``.
         log_level: Minimum log level.
         log_format: ``json`` for structured logs, ``text`` for human-readable logs.
     """
@@ -58,6 +59,7 @@ class Settings(BaseSettings):
     max_concurrent_predictions: int = Field(1, ge=1)
     torch_num_threads: int | None = Field(None, ge=1)
     retry_after_seconds: int = Field(60, ge=1)
+    busy_retry_after_seconds: int = Field(5, ge=1)
 
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
     log_format: Literal["json", "text"] = "json"

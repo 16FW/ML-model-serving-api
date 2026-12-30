@@ -1,3 +1,4 @@
+import asyncio
 import io
 import threading
 import time
@@ -25,8 +26,10 @@ class FakeService:
         self.failure_reason = "Model failed to load"
         self.fail_with = fail_with
         self.release = release
+        self.calls = 0
 
     def predict(self, tensor, top_k):
+        self.calls += 1
         if self.release is not None:
             self.release.wait(timeout=10)
         if self.fail_with is not None:
@@ -66,7 +69,7 @@ def test_success_shape_and_headers(build):
     assert body["timestamp"].endswith("Z")
     assert response.headers["cache-control"] == "no-cache"
     assert response.headers["x-correlation-id"]
-    assert response.headers["x-response-time"].endswith("ms")
+    assert response.headers["x-response-time"].isdigit()
     assert response.headers["x-content-type-options"] == "nosniff"
     assert not app.state.gate.is_full
 
@@ -147,7 +150,7 @@ def test_out_of_memory(build, transform):
         response = post(client)
     assert response.status_code == 503
     assert response.json()["error"]["code"] == "OUT_OF_MEMORY"
-    assert "retry-after" in response.headers
+    assert response.headers["retry-after"] == str(app.state.settings.retry_after_seconds)
     assert not app.state.gate.is_full
 
 
@@ -180,7 +183,8 @@ def test_timeout_keeps_the_slot_until_the_work_ends(build, transform):
             second = post(client)
             assert second.status_code == 503
             assert second.json()["error"]["code"] == "SERVER_BUSY"
-            assert "retry-after" in second.headers
+            expected = str(app.state.settings.busy_retry_after_seconds)
+            assert second.headers["retry-after"] == expected
 
             release.set()
             assert wait_until(lambda: not app.state.gate.is_full)
@@ -196,3 +200,32 @@ def test_empty_top_k_means_default(build):
         response = post(client, top_k="")
     assert response.status_code == 200
     assert len(response.json()["predictions"]) == 5
+
+
+def test_blank_top_k_is_invalid_but_empty_is_default(build):
+    with TestClient(build()) as client:
+        blank = post(client, top_k=" ")
+        empty = post(client, top_k="")
+    assert blank.status_code == 400
+    assert blank.json()["error"]["code"] == "INVALID_PARAMETER"
+    assert empty.status_code == 200
+
+
+def test_slot_obtained_after_the_deadline_starts_no_work(build, transform, caplog):
+    service = FakeService(transform)
+    app = build(service=service, request_timeout_seconds=0.2, queue_wait_timeout_seconds=0.2)
+    gate = app.state.gate
+    original = gate.acquire
+
+    async def late_acquire(timeout):
+        await original(timeout)
+        await asyncio.sleep(0.3)  # the slot is ours, but the deadline passes meanwhile
+
+    gate.acquire = late_acquire
+    with TestClient(app) as client:
+        response = post(client)
+    assert response.status_code == 504
+    assert response.json()["error"]["code"] == "TIMEOUT"
+    assert service.calls == 0
+    assert not gate.is_full
+    assert "closed file" not in caplog.text

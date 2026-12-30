@@ -39,9 +39,18 @@ def json_response(
     )
 
 
-def retry_after_headers(settings: Settings) -> dict:
-    """Return the ``Retry-After`` header used by every 503 response."""
-    return {"Retry-After": str(settings.retry_after_seconds)}
+def retry_after_headers(settings: Settings, code: ErrorCode | None = None) -> dict:
+    """Return the ``Retry-After`` header for a 503 response.
+
+    ``SERVER_BUSY`` clears within seconds as slots free up, so it gets a short
+    value; the other retryable errors use the longer, spec-based default.
+    """
+    seconds = (
+        settings.busy_retry_after_seconds
+        if code == ErrorCode.SERVER_BUSY
+        else settings.retry_after_seconds
+    )
+    return {"Retry-After": str(seconds)}
 
 
 def error_response(
@@ -67,7 +76,7 @@ def error_response(
         A JSON response with the status of ``code`` and, for retryable codes,
         a ``Retry-After`` header.
     """
-    merged = retry_after_headers(settings) if code in RETRY_AFTER_CODES else {}
+    merged = retry_after_headers(settings, code) if code in RETRY_AFTER_CODES else {}
     merged.update(headers or {})
     body = ErrorResponse(
         error=ErrorBody(

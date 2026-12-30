@@ -154,6 +154,15 @@ async def predict(
     queue_wait = min(settings.queue_wait_timeout_seconds, max(deadline - time.monotonic(), 0.0))
     await gate.acquire(queue_wait)
     acquired = time.monotonic()
+    if acquired >= deadline:
+        # Nothing was started yet. Starting now would make the work read an upload
+        # that Starlette closes as soon as this request ends.
+        gate.release()
+        raise AppError(
+            ErrorCode.TIMEOUT,
+            "The request took too long to process.",
+            {"timeout_seconds": settings.request_timeout_seconds},
+        )
     task = gate.start(process_upload(file, count, service, settings))
     try:
         # shield: on timeout only the waiting stops, the task (and its slot) goes on.

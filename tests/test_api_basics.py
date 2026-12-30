@@ -122,7 +122,7 @@ def test_retryable_app_error_follows_the_error_format(settings):
     assert body["error"]["details"] == {"queue": 3}
     assert body["error"]["correlation_id"] == response.headers[CORRELATION_ID_HEADER]
     assert re.fullmatch(TIMESTAMP_PATTERN, body["error"]["timestamp"])
-    assert response.headers["Retry-After"] == str(settings.retry_after_seconds)
+    assert response.headers["Retry-After"] == str(settings.busy_retry_after_seconds)
 
 
 def test_non_retryable_app_error_has_no_retry_after(settings):
