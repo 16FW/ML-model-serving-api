@@ -13,10 +13,13 @@ from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from src.body_limit import BodySizeLimitMiddleware, keep_uploads_in_memory
+from src.concurrency import PredictionGate
 from src.config import Settings, get_settings
+from src.dependencies import get_service, not_ready_reason
 from src.errors import ERROR_STATUS, AppError, ErrorCode
 from src.logging_config import correlation_id_var, setup_logging
 from src.model_loader import ModelService
+from src.predict import router as predict_router
 from src.responses import error_response, json_response, retry_after_headers, utc_timestamp
 from src.schemas import ApiDetail, HealthResponse, InfoResponse, LimitsDetail, ModelDetail
 
@@ -30,7 +33,6 @@ SECURITY_HEADERS = {
     "X-Frame-Options": "DENY",
     "X-XSS-Protection": "1; mode=block",
 }
-LOADING_REASON = "Model is loading"
 API_VERSION = "1.0.0"
 ENDPOINTS = ["/predict", "/health", "/info"]
 VALID_REQUEST_ID = re.compile(r"[A-Za-z0-9._-]{1,64}")
@@ -140,11 +142,6 @@ async def request_context(
         correlation_id_var.reset(token)
 
 
-def get_service(request: Request) -> ModelService:
-    """Return the model service stored on the application."""
-    return request.app.state.service
-
-
 @router.get(
     "/health",
     response_model=HealthResponse,
@@ -165,7 +162,7 @@ async def health(request: Request, service: ModelService = Depends(get_service))
         )
         return json_response(settings, body.model_dump(exclude_none=True))
 
-    reason = LOADING_REASON if service.state == "loading" else service.failure_reason
+    reason = not_ready_reason(service)
     body = HealthResponse(
         status="unhealthy", model_loaded=False, reason=reason, timestamp=utc_timestamp()
     )
@@ -234,6 +231,7 @@ def create_app(
     app = FastAPI(title="ML Model Serving API", lifespan=lifespan)
     app.state.settings = settings
     app.state.service = service
+    app.state.gate = PredictionGate(settings.max_concurrent_predictions)
     app.state.started_at = time.monotonic()  # fallback when the lifespan does not run
 
     def file_too_large() -> Response:
@@ -257,6 +255,7 @@ def create_app(
     app.add_exception_handler(StarletteHTTPException, handle_http_exception)
     app.add_exception_handler(RequestValidationError, handle_validation_error)
     app.include_router(router)
+    app.include_router(predict_router)
     return app
 
 

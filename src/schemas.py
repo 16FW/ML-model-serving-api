@@ -73,3 +73,20 @@ class ErrorResponse(ResponseModel):
 
     success: bool = False
     error: ErrorBody
+
+
+class Prediction(ResponseModel):
+    """One predicted class."""
+
+    rank: int
+    class_name: str
+    confidence: float
+
+
+class PredictResponse(ResponseModel):
+    """Response of the predict endpoint."""
+
+    success: bool = True
+    predictions: list[Prediction]
+    latency_ms: int
+    timestamp: str
