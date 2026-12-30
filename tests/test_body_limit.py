@@ -136,8 +136,8 @@ def make_guarded_client(settings):
 
     @app.post("/upload")
     async def upload(request: Request):
-        form = await request.form()
-        return {"size": form["file"].size}
+        async with request.form() as form:
+            return {"size": form["file"].size}
 
     @app.post("/other")
     async def other(request: Request):
@@ -186,9 +186,9 @@ def test_uploads_up_to_the_limit_stay_in_memory(settings):
 
     @app.post("/_probe")
     async def probe(request: Request):
-        form = await request.form()
-        upload = form["file"]
-        return {"rolled_to_disk": upload.file._rolled, "size": upload.size}
+        async with request.form() as form:
+            upload = form["file"]
+            return {"rolled_to_disk": upload.file._rolled, "size": upload.size}
 
     data = b"x" * (5 * 1024 * 1024)
     files = {"file": ("a.bin", data, "application/octet-stream")}
