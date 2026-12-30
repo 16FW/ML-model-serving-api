@@ -120,6 +120,8 @@ P95는 전체 요청 중 95%가 해당 시간 이내에 완료되었다는 의�
 | INVALID_IMAGE_FORMAT | 400 | 형식은 맞지만 손상되어 열 수 없음 |
 | IMAGE_DIMENSIONS_TOO_LARGE | 400 | 한 변이 4096 초과 |
 | INVALID_PARAMETER | 400 | top_k 같은 파라미터가 범위를 벗어남. details에 parameter, min, max, actual을 담는다. |
+| NOT_FOUND | 404 | 존재하지 않는 경로 |
+| METHOD_NOT_ALLOWED | 405 | 허용되지 않는 HTTP 메서드 |
 | MODEL_NOT_READY | 503 | 워밍업 전. Retry-After 헤더를 붙인다. |
 | OUT_OF_MEMORY | 503 | 메모리 부족으로 요청을 처리할 수 없음.Retry-After 헤더를 붙인다. |
 | TIMEOUT | 504 | 30초 초과 |
@@ -227,3 +229,13 @@ P95는 전체 요청 중 95%가 해당 시간 이내에 완료되었다는 의�
 - 요청 검증 오류(RequestValidationError)는 INVALID_PARAMETER(400)로 보내고 details.errors에 [{location, message}]를 담는다.
 - 그 밖의 4xx HTTPException(깨진 멀티파트 본문 등)은 INVALID_PARAMETER(400)로 보내고 이유를 details.reason에 담는다. 원래 상태 코드가 400이 아니면 400으로 바뀐다(코드가 상태를 결정하는 규칙 때문).
 - 프레임워크가 만든 5xx HTTPException은 내부 문구를 노출하지 않고 INTERNAL_ERROR(500)의 고정 문구로 바꾼다.
+
+### 11.7 응답 헤더, 스키마 기준 응답, 수명 주기 (S4-b-3)
+
+- 모든 응답(에러와 413 포함)에 X-Correlation-ID, X-Response-Time, 보안 헤더 3개(X-Content-Type-Options: nosniff, X-Frame-Options: DENY, X-XSS-Protection: 1; mode=block)를 request_context 한 곳에서 붙인다. X-Response-Time의 값 형식은 "123ms"로 가정했으며 스펙 예시와 다르면 RESPONSE_TIME_HEADER를 쓰는 한 줄만 고친다.
+- /info의 api.endpoints는 스펙 예시대로 경로만 나열한다(["/predict", "/health", "/info"]).
+- 응답 본문은 src/schemas.py의 모델 객체로 만든 뒤 model_dump()로 직렬화한다. 모델은 선언하지 않은 필드를 거부(extra="forbid")하므로 필드 이름 오타가 조용히 다른 응답이 되지 않고 즉시 오류가 된다. 에러 본문도 ErrorResponse로 만든다.
+- 실패 로그 수준: 클라이언트 실수(4xx)는 WARNING, 서버 결함(5xx)은 ERROR로 남긴다. 단 SERVER_BUSY, MODEL_NOT_READY, TIMEOUT은 부하 상황에서 예상되는 일이라 WARNING이다. OUT_OF_MEMORY는 용량 계획의 근거이므로 ERROR이다(FR-3.2, FR-3.4).
+- uptime_seconds는 서버가 요청을 받기 시작한 시점(lifespan 시작)부터 센다. lifespan이 실행되지 않는 테스트 환경을 위해 create_app에서도 초기값을 둔다.
+- 종료 처리: 모델 로딩이 끝나지 않았으면 최대 5초(SHUTDOWN_LOAD_WAIT_SECONDS) 기다리고, 그래도 안 끝나면 태스크를 취소하며 경고를 남긴다. 실행 중인 스레드는 멈출 수 없으므로 취소는 "더 이상 기다리지 않는다"는 뜻이다. 측정된 로딩 시간은 0.1~0.5초라 NFR-1.3(10초 이내 정상 종료)을 충족한다.
+- 테스트 위생: create_app은 프로세스 전역인 업로드 스풀 임계값을 바꾸므로, 테스트의 autouse 픽스처가 매번 원래 값으로 되돌린다. 같은 설정으로 앱을 두 번 만들어도 같은 값이 되는지(멱등)도 테스트한다.
