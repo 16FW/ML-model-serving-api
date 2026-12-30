@@ -1,9 +1,20 @@
-"""Pydantic models that describe API responses (also shown in the OpenAPI docs)."""
+"""Pydantic models that describe API responses.
 
-from pydantic import BaseModel
+Responses are built from these models, so this file is the single place that
+defines their fields. Unknown fields are rejected, which turns a typo in a
+field name into an immediate error instead of a silently different response.
+"""
+
+from pydantic import BaseModel, ConfigDict
 
 
-class HealthResponse(BaseModel):
+class ResponseModel(BaseModel):
+    """Base class for response bodies that rejects undeclared fields."""
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class HealthResponse(ResponseModel):
     """Result of the health check."""
 
     status: str
@@ -14,7 +25,7 @@ class HealthResponse(BaseModel):
     timestamp: str
 
 
-class ModelDetail(BaseModel):
+class ModelDetail(ResponseModel):
     """Static description of the served model."""
 
     name: str
@@ -24,14 +35,14 @@ class ModelDetail(BaseModel):
     output_classes: int
 
 
-class ApiDetail(BaseModel):
+class ApiDetail(ResponseModel):
     """Version and endpoints of this API."""
 
     version: str
     endpoints: list[str]
 
 
-class LimitsDetail(BaseModel):
+class LimitsDetail(ResponseModel):
     """Limits that clients must respect."""
 
     max_file_size_mb: int
@@ -39,7 +50,7 @@ class LimitsDetail(BaseModel):
     timeout_seconds: int
 
 
-class InfoResponse(BaseModel):
+class InfoResponse(ResponseModel):
     """Response of the info endpoint."""
 
     model: ModelDetail
@@ -47,7 +58,7 @@ class InfoResponse(BaseModel):
     limits: LimitsDetail
 
 
-class ErrorBody(BaseModel):
+class ErrorBody(ResponseModel):
     """Details of one error."""
 
     code: str
@@ -57,7 +68,7 @@ class ErrorBody(BaseModel):
     details: dict = {}
 
 
-class ErrorResponse(BaseModel):
+class ErrorResponse(ResponseModel):
     """Standard error response body."""
 
     success: bool = False

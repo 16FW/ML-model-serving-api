@@ -32,3 +32,13 @@ def settings():
 def transform():
     """Return the torchvision preprocessing for MobileNetV2 (no download)."""
     return MobileNet_V2_Weights.DEFAULT.transforms()
+
+
+@pytest.fixture(autouse=True)
+def restore_upload_spooling():
+    """Undo the process-wide spool threshold that ``create_app`` changes."""
+    from starlette.formparsers import MultiPartParser
+
+    original = MultiPartParser.spool_max_size
+    yield
+    MultiPartParser.spool_max_size = original

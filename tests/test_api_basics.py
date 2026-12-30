@@ -102,7 +102,7 @@ def test_info_is_available_before_the_model_is_loaded(settings):
     assert set(body["model"]) == {"name", "framework", "version", "input_shape", "output_classes"}
     assert body["model"]["input_shape"] == [1, 3, 224, 224]
     assert body["model"]["output_classes"] == 1000
-    assert body["api"]["endpoints"] == ["POST /predict", "GET /health", "GET /info"]
+    assert body["api"]["endpoints"] == ["/predict", "/health", "/info"]
     assert body["limits"] == {
         "max_file_size_mb": settings.max_file_size_mb,
         "max_image_dimension": settings.max_image_dimension,

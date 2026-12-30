@@ -8,6 +8,7 @@ from starlette.responses import Response
 from src.config import Settings
 from src.errors import ERROR_STATUS, RETRY_AFTER_CODES, ErrorCode
 from src.logging_config import correlation_id_var
+from src.schemas import ErrorBody, ErrorResponse
 
 
 def utc_timestamp() -> str:
@@ -68,14 +69,13 @@ def error_response(
     """
     merged = retry_after_headers(settings) if code in RETRY_AFTER_CODES else {}
     merged.update(headers or {})
-    content = {
-        "success": False,
-        "error": {
-            "code": code.value,
-            "message": message,
-            "correlation_id": correlation_id_var.get(),
-            "timestamp": utc_timestamp(),
-            "details": details,
-        },
-    }
-    return json_response(settings, content, ERROR_STATUS[code], merged or None)
+    body = ErrorResponse(
+        error=ErrorBody(
+            code=code.value,
+            message=message,
+            correlation_id=correlation_id_var.get(),
+            timestamp=utc_timestamp(),
+            details=details,
+        )
+    )
+    return json_response(settings, body.model_dump(), ERROR_STATUS[code], merged or None)
