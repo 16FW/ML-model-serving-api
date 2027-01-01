@@ -1,0 +1,7 @@
+# 전부 제외하고 이미지에 필요한 것만 허용한다.
+# (.env, .venv, .git 같은 것이 실수로 들어가지 않게 하기 위함)
+*
+!requirements.txt
+!src
+**/__pycache__
+**/*.pyc
