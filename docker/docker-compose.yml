@@ -1,0 +1,42 @@
+name: model-api-compose
+
+services:
+  model-api:
+    image: model-api:v1.0
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    container_name: model-api
+    ports:
+      - "8080:8000"
+    env_file:
+      - path: ../.env
+        required: false
+    environment:
+      # 이미지에 구워 둔 가중치와 반드시 같아야 한다 (.env보다 우선).
+      MODEL_NAME: mobilenet_v2
+      # 게이트는 프로세스 단위이므로 컨테이너는 워커 1개, 확장은 컨테이너 수로 한다.
+      MAX_CONCURRENT_PREDICTIONS: "1"
+      # TORCH_NUM_THREADS: "2"   # Q3 비교 결과로 결정
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 1g
+    memswap_limit: 1g
+    cpus: 2.0
+    restart: unless-stopped
+    stop_grace_period: 10s
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"
+      interval: 30s
+      timeout: 3s
+      start_period: 30s
+      retries: 3
