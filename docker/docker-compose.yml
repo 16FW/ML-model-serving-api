@@ -17,7 +17,8 @@ services:
       MODEL_NAME: mobilenet_v2
       # 게이트는 프로세스 단위이므로 컨테이너는 워커 1개, 확장은 컨테이너 수로 한다.
       MAX_CONCURRENT_PREDICTIONS: "1"
-      # TORCH_NUM_THREADS: "2"   # Q3 비교 결과로 결정
+      # cpus 값과 같게 유지한다. 제한보다 크면 p50이 약 2~4배 느려졌다 (Q3 실측).
+      TORCH_NUM_THREADS: "2"
     read_only: true
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=64m
